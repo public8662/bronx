@@ -196,6 +196,16 @@ body.panel-open .panel-grab-tab {
   border: 1px solid #1d4ed8;
 }
 
+.legend-dot-worship {
+  background: #76ff03;
+  border-color: #76ff03;
+}
+
+.point-hover-popup,
+.point-hover-popup .maplibregl-popup-content {
+  pointer-events: none;
+}
+
 .legend-dot-subway {
   background: linear-gradient(90deg, #d82233 0 50%, #009952 50% 100%);
   border: 1px solid #111827;

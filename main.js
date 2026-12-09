@@ -41,6 +41,11 @@ const SCHOOLS_STROKE_COLOR = "#1d4ed8";
 const SCHOOLS_CIRCLE_RADIUS = ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 3];
 // SCHOOL TAP TARGET SIZE: larger invisible radius used for click/tap interactions.
 const SCHOOLS_INTERACTION_RADIUS = ["interpolate", ["linear"], ["zoom"], 10, 10, 14, 16];
+const WORSHIP_SOURCE_ID = "worship-source";
+const WORSHIP_LAYER_ID = "houses-of-worship";
+const WORSHIP_HIT_LAYER_ID = "worship-interaction";
+const WORSHIP_COLOR = "#76ff03";
+const POINT_HIT_LAYERS = [SCHOOLS_HIT_LAYER_ID, WORSHIP_HIT_LAYER_ID, SIGHTINGS_HIT_LAYER_ID];
 const SUBWAY_SOURCE_ID = "subway-source";
 const SUBWAY_SINGLE_LAYER_ID = "subway-single";
 const SUBWAY_SPLIT_LAYER_ID = "subway-split";
@@ -60,8 +65,7 @@ let neighborhoodLabelPointsData = null;
 let bridgesData = null;
 let subwayData = null;
 let neighborhoodHandlersInstalledForStyle = false;
-let sightingHandlersInstalledForStyle = false;
-let schoolHandlersInstalledForStyle = false;
+let activePointPopup = null;
 let subwayHandlersInstalledForStyle = false;
 let subwayHoverPopup = null;
 let searchMarker = null;
@@ -131,6 +135,7 @@ async function initializeApp() {
     installBridgeLabelsLayer();
     installSightingsLayer();
     installSchoolsLayer();
+    installWorshipLayer();
     installSubwayLayer();
     updateNeighborhoodLabelPaint();
     updateBridgeLabelPaint();
@@ -157,10 +162,12 @@ async function initializeApp() {
   document.getElementById("toggleNeighborhoodLabels")?.addEventListener("change", applyNeighborhoodLabelVisibility);
   document.getElementById("toggleSightings")?.addEventListener("change", applySightingsVisibility);
   document.getElementById("toggleSchools")?.addEventListener("change", applySchoolsVisibility);
+  document.getElementById("toggleWorship")?.addEventListener("change", applyWorshipVisibility);
   document.getElementById("toggleSubway")?.addEventListener("change", applySubwayVisibility);
   document.getElementById("toggleBridgeLabels")?.addEventListener("change", applyBridgeLabelVisibility);
   setupControlPanelDrawer();
   setupSearchUI();
+  installPointPopupHandlers();
 }
 
 function setupControlPanelDrawer() {
@@ -387,9 +394,7 @@ function moveBridgeLabelsBelowNeighborhoodLabels() {
 function switchBasemap(nextBasemap) {
   if (!map || nextBasemap === currentBasemap) return;
   currentBasemap = nextBasemap;
-  neighborhoodHandlersInstalledForStyle = false;
-  sightingHandlersInstalledForStyle = false;
-  schoolHandlersInstalledForStyle = false;
+  closePointPopup();
   subwayHandlersInstalledForStyle = false;
   subwayHoverPopup?.remove();
   subwayHoverPopup = null;
@@ -402,6 +407,7 @@ function switchBasemap(nextBasemap) {
     installBridgeLabelsLayer();
     installSightingsLayer();
     installSchoolsLayer();
+    installWorshipLayer();
     installSubwayLayer();
     applyNeighborhoodVisibility();
     applyNeighborhoodLabelVisibility();
@@ -545,6 +551,7 @@ function installNeighborhoodHandlers() {
   map.on("mouseenter", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
   map.on("mouseleave", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
   map.on("click", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, (event) => {
+    if (!isMobileViewport() || queryPopupPoint(event.point)) return;
     const feature = event.features?.[0];
     flashNeighborhoodFill(feature?.properties?.Name || "");
   });
@@ -706,21 +713,7 @@ function installSightingsLayer() {
     });
   }
 
-  installSightingHandlers();
   applySightingsVisibility();
-}
-
-function installSightingHandlers() {
-  if (sightingHandlersInstalledForStyle || !map.getLayer(SIGHTINGS_HIT_LAYER_ID)) return;
-  sightingHandlersInstalledForStyle = true;
-
-  map.on("mouseenter", SIGHTINGS_HIT_LAYER_ID, () => {
-    map.getCanvas().style.cursor = "pointer";
-  });
-  map.on("mouseleave", SIGHTINGS_HIT_LAYER_ID, () => {
-    map.getCanvas().style.cursor = "";
-  });
-  map.on("click", SIGHTINGS_HIT_LAYER_ID, showSightingPopup);
 }
 
 function applySightingsVisibility() {
@@ -730,6 +723,7 @@ function applySightingsVisibility() {
     if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", visibility);
   });
   if (visibility === "visible") moveSightingsAboveSubway();
+  else closePointPopup(SIGHTINGS_HIT_LAYER_ID);
 }
 
 function moveSightingsAboveSubway() {
@@ -741,57 +735,63 @@ function moveSightingsAboveSubway() {
 }
 
 function installSchoolsLayer() {
-  if (!map.getSource(SCHOOLS_SOURCE_ID)) {
-    map.addSource(SCHOOLS_SOURCE_ID, {
+  installSmallPointLayer(SCHOOLS_SOURCE_ID, SCHOOLS_LAYER_ID, SCHOOLS_HIT_LAYER_ID,
+    "./data/schools.geojson", SCHOOLS_FILL_COLOR, SCHOOLS_STROKE_COLOR);
+  applySchoolsVisibility();
+}
+
+function installWorshipLayer() {
+  installSmallPointLayer(WORSHIP_SOURCE_ID, WORSHIP_LAYER_ID, WORSHIP_HIT_LAYER_ID,
+    "./data/houses_of_worship.geojson", WORSHIP_COLOR, WORSHIP_COLOR);
+  applyWorshipVisibility();
+}
+
+function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, strokeColor) {
+  if (!map.getSource(sourceId)) {
+    map.addSource(sourceId, {
       type: "geojson",
-      data: "./data/schools.geojson",
+      data,
     });
   }
 
-  if (!map.getLayer(SCHOOLS_LAYER_ID)) {
+  const beforeLayerId = map.getLayer(NEIGHBORHOODS_LABEL_LAYER_ID) ? NEIGHBORHOODS_LABEL_LAYER_ID : undefined;
+  if (!map.getLayer(layerId)) {
     map.addLayer({
-      id: SCHOOLS_LAYER_ID,
+      id: layerId,
       type: "circle",
-      source: SCHOOLS_SOURCE_ID,
+      source: sourceId,
       paint: {
-        "circle-color": SCHOOLS_FILL_COLOR,
+        "circle-color": fillColor,
         "circle-radius": SCHOOLS_CIRCLE_RADIUS,
-        "circle-stroke-color": SCHOOLS_STROKE_COLOR,
+        "circle-stroke-color": strokeColor,
         "circle-stroke-width": 1.5,
         "circle-opacity": 0.95,
       },
-    });
+    }, beforeLayerId);
   }
 
-  if (!map.getLayer(SCHOOLS_HIT_LAYER_ID)) {
+  if (!map.getLayer(hitLayerId)) {
     map.addLayer({
-      id: SCHOOLS_HIT_LAYER_ID,
+      id: hitLayerId,
       type: "circle",
-      source: SCHOOLS_SOURCE_ID,
+      source: sourceId,
       paint: {
         "circle-color": "#000000",
         "circle-radius": SCHOOLS_INTERACTION_RADIUS,
         "circle-opacity": 0,
         "circle-stroke-width": 0,
       },
-    });
+    }, beforeLayerId);
   }
-
-  installSchoolHandlers();
-  applySchoolsVisibility();
 }
 
-function installSchoolHandlers() {
-  if (schoolHandlersInstalledForStyle || !map.getLayer(SCHOOLS_HIT_LAYER_ID)) return;
-  schoolHandlersInstalledForStyle = true;
-
-  map.on("mouseenter", SCHOOLS_HIT_LAYER_ID, () => {
-    map.getCanvas().style.cursor = "pointer";
+function applyWorshipVisibility() {
+  if (!map) return;
+  const visibility = document.getElementById("toggleWorship")?.checked ? "visible" : "none";
+  [WORSHIP_LAYER_ID, WORSHIP_HIT_LAYER_ID].forEach((layerId) => {
+    if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", visibility);
   });
-  map.on("mouseleave", SCHOOLS_HIT_LAYER_ID, () => {
-    map.getCanvas().style.cursor = "";
-  });
-  map.on("click", SCHOOLS_HIT_LAYER_ID, showSchoolPopup);
+  if (visibility === "none") closePointPopup(WORSHIP_HIT_LAYER_ID);
 }
 
 function applySchoolsVisibility() {
@@ -804,6 +804,7 @@ function applySchoolsVisibility() {
     if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", visibility);
   });
   if (visibility === "visible") moveSchoolsBelowNeighborhoodLabels();
+  else closePointPopup(SCHOOLS_HIT_LAYER_ID);
 }
 
 function installSubwayLayer() {
@@ -1114,33 +1115,84 @@ function flyToSearchResult([lng, lat]) {
   }, 120000);
 }
 
-function showSchoolPopup(event) {
-  const feature = event.features?.[0];
-  if (!feature) return;
-
-  const rows = Object.entries(feature.properties || {})
-    .map(([key, value]) => `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(String(value ?? ""))}</td></tr>`)
-    .join("");
-
-  new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 12, maxWidth: "320px" })
-    .setLngLat(event.lngLat)
-    .setHTML(`<table class="popup-table">${rows}</table>`)
-    .addTo(map);
+function queryPopupPoint(point) {
+  const layers = POINT_HIT_LAYERS.filter((id) => map.getLayer(id));
+  if (!layers.length) return null;
+  return map.queryRenderedFeatures(point, { layers })[0] ?? null;
 }
 
-function showSightingPopup(event) {
-  const feature = event.features?.[0];
-  if (!feature) return;
+function installPointPopupHandlers() {
+  const hoverInput = window.matchMedia("(hover: hover) and (pointer: fine)");
+  let overPoint = false;
+  const clearHover = () => {
+    if (overPoint) map.getCanvas().style.cursor = "";
+    overPoint = false;
+    if (!activePointPopup?.pinned) closePointPopup();
+  };
 
-  const rows = Object.entries(feature.properties || {})
-    .filter(([, value]) => String(value ?? "").trim())
+  map.on("mousemove", (event) => {
+    if (isMobileViewport() || !hoverInput.matches) return clearHover();
+    const feature = queryPopupPoint(event.point);
+    if (!feature) return clearHover();
+    overPoint = true;
+    map.getCanvas().style.cursor = "pointer";
+    openPointPopup(feature, false);
+  });
+  map.getCanvas().addEventListener("mouseleave", clearHover);
+  map.on("movestart", clearHover);
+  map.on("click", (event) => {
+    const feature = queryPopupPoint(event.point);
+    if (feature) openPointPopup(feature, true);
+    else closePointPopup();
+  });
+}
+
+function closePointPopup(layerId) {
+  if (activePointPopup && (!layerId || activePointPopup.layerId === layerId)) {
+    activePointPopup.popup.remove();
+    activePointPopup = null;
+  }
+}
+
+function openPointPopup(feature, pinned) {
+  const layerId = feature.layer.id;
+  const coordinates = feature.geometry.coordinates;
+  const properties = feature.properties || {};
+  const key = JSON.stringify([layerId, coordinates, properties]);
+  if (activePointPopup?.key === key) {
+    if (pinned && !activePointPopup.pinned) {
+      activePointPopup.pinned = true;
+      activePointPopup.popup.getElement().classList.remove("point-hover-popup");
+    }
+    return;
+  }
+
+  closePointPopup();
+  let entries = Object.entries(properties);
+  if (layerId === SIGHTINGS_HIT_LAYER_ID) {
+    entries = entries.filter(([, value]) => String(value ?? "").trim());
+  } else if (layerId === WORSHIP_HIT_LAYER_ID) {
+    const firstKeys = ["NAME", "STREET", "ZIP"];
+    entries = [
+      ...firstKeys.map((field) => [field, properties[field]]),
+      ...entries.filter(([field]) => !firstKeys.includes(field)),
+    ];
+  }
+  const rows = entries
     .map(([key, value]) => `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(value)}</td></tr>`)
     .join("");
 
-  new maplibregl.Popup({ closeButton: true, offset: 12, maxWidth: "320px" })
-    .setLngLat(event.lngLat)
+  const popup = new maplibregl.Popup({
+    closeButton: true, closeOnClick: false, focusAfterOpen: pinned,
+    className: pinned ? "" : "point-hover-popup", offset: 12, maxWidth: "320px",
+  })
+    .setLngLat(coordinates)
     .setHTML(`<table class="popup-table">${rows}</table>`)
     .addTo(map);
+  activePointPopup = { popup, key, layerId, pinned };
+  popup.on("close", () => {
+    if (activePointPopup?.popup === popup) activePointPopup = null;
+  });
 }
 
 function escapeHtml(value) {
