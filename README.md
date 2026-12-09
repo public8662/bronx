@@ -27,3 +27,5 @@ Then open `http://localhost:8000`.
 4. Select **Deploy from a branch**, then choose `main` and `/ (root)`.
 
 No build pipeline is required.
+
+Webmap: public8662.github.io/bronx/
