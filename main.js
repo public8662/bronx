@@ -639,13 +639,64 @@ function updateBridgeLabelPaint() {
   });
 }
 
+let sightingsDataPromise;
+
+function latestSightingDate(features, today = new Date()) {
+  const todayKey = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+  let latestKey = 0;
+  let latest = "";
+  for (const feature of features) {
+    const value = feature.properties?.["Date of Sighting"];
+    const match = typeof value === "string" && /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
+    if (!match) continue;
+
+    const [, month, day, year] = match;
+    const date = new Date(Date.UTC(+year, +month - 1, +day));
+    if (date.getUTCFullYear() !== +year || date.getUTCMonth() + 1 !== +month || date.getUTCDate() !== +day) continue;
+
+    const key = +year * 10000 + +month * 100 + +day;
+    if (key <= latestKey || key > todayKey) continue;
+    latestKey = key;
+    latest = `${month.padStart(2, "0")}/${day.padStart(2, "0")}/${year}`;
+  }
+  return latest;
+}
+
+function loadSightingsData() {
+  if (!sightingsDataPromise) {
+    sightingsDataPromise = fetch("./data/icebreaker.geojson", { cache: "no-cache" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Could not load sightings: HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((data) => {
+        const note = document.getElementById("sightingsUpdated");
+        const latest = latestSightingDate(data.features);
+        if (note && latest) {
+          note.querySelector("em").textContent = `updated ${latest}`;
+          note.hidden = false;
+        }
+        return data;
+      })
+      .catch((error) => {
+        sightingsDataPromise = undefined;
+        throw error;
+      });
+  }
+  return sightingsDataPromise;
+}
+
 function installSightingsLayer() {
 
   if (!map.getSource(SIGHTINGS_SOURCE_ID)) {
     map.addSource(SIGHTINGS_SOURCE_ID, {
       type: "geojson",
-      data: "./data/icebreaker.geojson",
+      data: { type: "FeatureCollection", features: [] },
     });
+    const source = map.getSource(SIGHTINGS_SOURCE_ID);
+    loadSightingsData().then((data) => {
+      if (map.getSource(SIGHTINGS_SOURCE_ID) === source) source.setData(data);
+    }).catch((error) => console.error("Could not load confirmed sightings.", error));
   }
 
   if (!map.getLayer(SIGHTINGS_HEATMAP_LAYER_ID)) {
