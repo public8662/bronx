@@ -1095,7 +1095,7 @@ function normalizeLayerSearch(value) {
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function searchMapLayers(query, schools, worship, neighborhoods) {
+function searchMapLayers(query, schools, worship, neighborhoods, stations = []) {
   const term = normalizeLayerSearch(query);
   if (!term) return [];
   const matches = [];
@@ -1125,6 +1125,9 @@ function searchMapLayers(query, schools, worship, neighborhoods) {
   for (const { properties: p = {}, geometry } of neighborhoods) {
     addMatch(p.Name, [p.ntaabbrev], "", "Neighborhood", () => getNeighborhoodLabelPointFromGeometry(geometry));
   }
+  for (const { properties: p = {}, geometry } of stations) {
+    addMatch(p.stop_name, [], p.daytime_routes || p.train, "Subway Station", () => geometry?.coordinates);
+  }
   return matches.sort((a, b) => b.score - a.score || a.display_name.localeCompare(b.display_name)).slice(0, 12);
 }
 
@@ -1152,7 +1155,7 @@ function setupSearchUI() {
     try {
       const [schools, worship] = await loadPointSearchData();
       if (controller.signal.aborted) return;
-      const matches = searchMapLayers(query, schools, worship, neighborhoodsData?.features || []);
+      const matches = searchMapLayers(query, schools, worship, neighborhoodsData?.features || [], subwayData?.features || []);
       const results = matches.length ? matches : await queryNominatim(query, controller.signal);
       if (!controller.signal.aborted) renderSearchResults(results);
     } catch (error) {
@@ -1220,6 +1223,14 @@ function renderSearchResults(results, message = "") {
 
 function flyToSearchResult([lng, lat], layerType) {
   if (!map || !Number.isFinite(lng) || !Number.isFinite(lat)) return;
+
+  if (layerType === "Subway Station") {
+    const toggle = document.getElementById("toggleSubway");
+    if (toggle && !toggle.checked) {
+      toggle.checked = true;
+      applySubwayVisibility();
+    }
+  }
 
   const zoom = layerType ? Math.max(map.getZoom(), layerType === "Neighborhood" ? 13.5 : 15) : 16;
   map.flyTo({ center: [lng, lat], zoom });
