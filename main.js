@@ -105,6 +105,7 @@ class HomeControl {
 }
 
 let sightingsDataPromise;
+let pointSearchDataPromise;
 loadSightingsData().catch((error) => console.error("Could not load the sightings update date.", error));
 
 initializeApp().catch((error) => {
@@ -1069,6 +1070,64 @@ function installSubwayPopupIconFallbacks(popup) {
   });
 }
 
+function loadPointSearchData() {
+  if (!pointSearchDataPromise) {
+    const paths = ["./data/schools.geojson", "./data/houses_of_worship.geojson"];
+    pointSearchDataPromise = Promise.allSettled(paths.map(async (path) => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+      return (await response.json()).features;
+    })).then((results) => {
+      if (results.some((result) => result.status === "rejected")) {
+        pointSearchDataPromise = undefined;
+        results.filter((result) => result.status === "rejected")
+          .forEach((result) => console.warn("Could not load a searchable layer:", result.reason));
+      }
+      return results.map((result) => result.value || []);
+    });
+  }
+  return pointSearchDataPromise;
+}
+
+function normalizeLayerSearch(value) {
+  return String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/\bp[\s.]*s[\s.]*0*(\d+)\b/g, "ps $1")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function searchMapLayers(query, schools, worship, neighborhoods) {
+  const term = normalizeLayerSearch(query);
+  if (!term) return [];
+  const matches = [];
+
+  function addMatch(name, codes, detail, type, getCoordinates) {
+    if (!name) return;
+    const title = normalizeLayerSearch(name);
+    const exactCode = codes.some((code) => normalizeLayerSearch(code) === term);
+    const score = exactCode || title === term ? 3 : title.startsWith(`${term} `) ? 2
+      : term.length >= 2 && ` ${title} `.includes(` ${term} `) ? 1 : 0;
+    if (!score) return;
+    const coordinates = getCoordinates();
+    if (!coordinates || !coordinates.slice(0, 2).every(Number.isFinite) || coordinates.length < 2) return;
+    const [lon, lat] = coordinates;
+    matches.push({ lon, lat, layerType: type, score, display_name: `${name} — ${type}${detail ? ` · ${detail}` : ""}` });
+  }
+
+  for (const { properties: p = {}, geometry } of schools) {
+    const locationCode = p["Location Code"];
+    const buildingCode = p["Building Code"];
+    addMatch(p["School Name"], [locationCode, buildingCode], [locationCode, p.Address].filter(Boolean).join(" · "),
+      "School", () => geometry?.coordinates);
+  }
+  for (const { properties: p = {}, geometry } of worship) {
+    addMatch(p.NAME, [p.FID], p.STREET, "House of Worship", () => geometry?.coordinates);
+  }
+  for (const { properties: p = {}, geometry } of neighborhoods) {
+    addMatch(p.Name, [p.ntaabbrev], "", "Neighborhood", () => getNeighborhoodLabelPointFromGeometry(geometry));
+  }
+  return matches.sort((a, b) => b.score - a.score || a.display_name.localeCompare(b.display_name)).slice(0, 12);
+}
+
 function setupSearchUI() {
   const form = document.getElementById("searchForm");
   const input = document.getElementById("searchInput");
@@ -1080,20 +1139,24 @@ function setupSearchUI() {
 
     const query = input.value.trim();
     if (!query) {
-      renderSearchResults([], "Type an address or cross-streets to search.");
+      renderSearchResults([], "Enter an address, cross-streets, or a layer name or code.");
       return;
     }
 
     if (activeSearchController) activeSearchController.abort();
-    activeSearchController = new AbortController();
+    const controller = new AbortController();
+    activeSearchController = controller;
 
     renderSearchResults([], "Searching...");
 
     try {
-      const results = await queryNominatim(query, activeSearchController.signal);
-      renderSearchResults(results);
+      const [schools, worship] = await loadPointSearchData();
+      if (controller.signal.aborted) return;
+      const matches = searchMapLayers(query, schools, worship, neighborhoodsData?.features || []);
+      const results = matches.length ? matches : await queryNominatim(query, controller.signal);
+      if (!controller.signal.aborted) renderSearchResults(results);
     } catch (error) {
-      if (error?.name === "AbortError") return;
+      if (controller.signal.aborted || error?.name === "AbortError") return;
       console.error("Search error:", error);
       renderSearchResults([], "Search failed. Please try again.");
     }
@@ -1147,7 +1210,7 @@ function renderSearchResults(results, message = "") {
     button.type = "button";
     button.textContent = result.display_name || `${result.lat}, ${result.lon}`;
     button.addEventListener("click", () => {
-      flyToSearchResult([Number(result.lon), Number(result.lat)]);
+      flyToSearchResult([Number(result.lon), Number(result.lat)], result.layerType);
       closeControlPanelOnMobile();
     });
     li.appendChild(button);
@@ -1155,10 +1218,11 @@ function renderSearchResults(results, message = "") {
   });
 }
 
-function flyToSearchResult([lng, lat]) {
-  if (!map || Number.isNaN(lng) || Number.isNaN(lat)) return;
+function flyToSearchResult([lng, lat], layerType) {
+  if (!map || !Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-  map.flyTo({ center: [lng, lat], zoom: 16, essential: true });
+  const zoom = layerType ? Math.max(map.getZoom(), layerType === "Neighborhood" ? 13.5 : 15) : 16;
+  map.flyTo({ center: [lng, lat], zoom });
 
   if (searchMarker) searchMarker.remove();
   searchMarker = new maplibregl.Marker({ color: "#00e5ff" })
