@@ -37,6 +37,7 @@ const SCHOOLS_LAYER_ID = "schools";
 const SCHOOLS_HIT_LAYER_ID = "schools-interaction";
 const SCHOOLS_FILL_COLOR = "#1d4ed8";
 const SCHOOLS_STROKE_COLOR = "#1d4ed8";
+const SCHOOLS_STROKE_WIDTH = 1.5;
 // SCHOOL POINT SIZE: values used to size school markers.
 const SCHOOLS_CIRCLE_RADIUS = ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 3];
 // SCHOOL TAP TARGET SIZE: larger invisible radius used for click/tap interactions.
@@ -45,6 +46,11 @@ const WORSHIP_SOURCE_ID = "worship-source";
 const WORSHIP_LAYER_ID = "houses-of-worship";
 const WORSHIP_HIT_LAYER_ID = "worship-interaction";
 const WORSHIP_COLOR = "#76ff03";
+const WORSHIP_STROKE_WIDTH = 0.5;
+// MapLibre draws strokes outside the fill, so offset the fill radius to match schools.
+const WORSHIP_CIRCLE_RADIUS = SCHOOLS_CIRCLE_RADIUS.map((value, index) =>
+  index >= 4 && index % 2 === 0 ? value + SCHOOLS_STROKE_WIDTH - WORSHIP_STROKE_WIDTH : value
+);
 const POINT_HIT_LAYERS = [SCHOOLS_HIT_LAYER_ID, WORSHIP_HIT_LAYER_ID, SIGHTINGS_HIT_LAYER_ID];
 const SUBWAY_SOURCE_ID = "subway-source";
 const SUBWAY_SINGLE_LAYER_ID = "subway-single";
@@ -97,6 +103,9 @@ class HomeControl {
     this.container?.remove();
   }
 }
+
+let sightingsDataPromise;
+loadSightingsData().catch((error) => console.error("Could not load the sightings update date.", error));
 
 initializeApp().catch((error) => {
   console.error("Map initialization failed:", error);
@@ -639,8 +648,6 @@ function updateBridgeLabelPaint() {
   });
 }
 
-let sightingsDataPromise;
-
 function latestSightingDate(features, today = new Date()) {
   const todayKey = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
   let latestKey = 0;
@@ -673,7 +680,7 @@ function loadSightingsData() {
         const note = document.getElementById("sightingsUpdated");
         const latest = latestSightingDate(data.features);
         if (note && latest) {
-          note.querySelector("em").textContent = `updated ${latest}`;
+          note.textContent = `updated ${latest}`;
           note.hidden = false;
         }
         return data;
@@ -793,11 +800,12 @@ function installSchoolsLayer() {
 
 function installWorshipLayer() {
   installSmallPointLayer(WORSHIP_SOURCE_ID, WORSHIP_LAYER_ID, WORSHIP_HIT_LAYER_ID,
-    "./data/houses_of_worship.geojson", WORSHIP_COLOR, "#000000", 0.5);
+    "./data/houses_of_worship.geojson", WORSHIP_COLOR, "#000000", WORSHIP_STROKE_WIDTH, WORSHIP_CIRCLE_RADIUS);
   applyWorshipVisibility();
 }
 
-function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, strokeColor, strokeWidth = 1.5) {
+function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, strokeColor,
+  strokeWidth = SCHOOLS_STROKE_WIDTH, circleRadius = SCHOOLS_CIRCLE_RADIUS) {
   if (!map.getSource(sourceId)) {
     map.addSource(sourceId, {
       type: "geojson",
@@ -813,7 +821,7 @@ function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, 
       source: sourceId,
       paint: {
         "circle-color": fillColor,
-        "circle-radius": SCHOOLS_CIRCLE_RADIUS,
+        "circle-radius": circleRadius,
         "circle-stroke-color": strokeColor,
         "circle-stroke-width": strokeWidth,
         "circle-opacity": 0.95,

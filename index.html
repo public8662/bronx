@@ -6,7 +6,7 @@
   <meta name="description" content="Interactive MapLibre map centered on the Bronx, New York." />
   <title>Bronx Map</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=bronx-worship-v1" />
+  <link rel="stylesheet" href="./style.css?v=bronx-legend-v2" />
 </head>
 <body>
   <div id="app">
@@ -18,10 +18,11 @@
       <fieldset class="layer-control">
         <legend>Layers</legend>
         <label>
-          <input id="toggleSightings" type="checkbox" checked />
+          <input id="toggleSightings" type="checkbox" aria-describedby="sightingsUpdated" checked />
           <span class="legend-dot" aria-hidden="true"></span>
           <span>Confirmed ICE Sightings</span>
         </label>
+        <div class="legend-sightings-update" id="sightingsUpdated" hidden></div>
         <label>
           <input id="toggleSubway" type="checkbox" />
           <span class="legend-dot legend-dot-subway" aria-hidden="true"></span>
@@ -89,6 +90,6 @@
   </div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="./main.js?v=bronx-worship-v1" defer></script>
+  <script src="./main.js?v=bronx-legend-v2" defer></script>
 </body>
 </html>
