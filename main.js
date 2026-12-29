@@ -742,11 +742,11 @@ function installSchoolsLayer() {
 
 function installWorshipLayer() {
   installSmallPointLayer(WORSHIP_SOURCE_ID, WORSHIP_LAYER_ID, WORSHIP_HIT_LAYER_ID,
-    "./data/houses_of_worship.geojson", WORSHIP_COLOR, WORSHIP_COLOR);
+    "./data/houses_of_worship.geojson", WORSHIP_COLOR, "#000000", 0.5);
   applyWorshipVisibility();
 }
 
-function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, strokeColor) {
+function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, strokeColor, strokeWidth = 1.5) {
   if (!map.getSource(sourceId)) {
     map.addSource(sourceId, {
       type: "geojson",
@@ -764,7 +764,7 @@ function installSmallPointLayer(sourceId, layerId, hitLayerId, data, fillColor, 
         "circle-color": fillColor,
         "circle-radius": SCHOOLS_CIRCLE_RADIUS,
         "circle-stroke-color": strokeColor,
-        "circle-stroke-width": 1.5,
+        "circle-stroke-width": strokeWidth,
         "circle-opacity": 0.95,
       },
     }, beforeLayerId);
