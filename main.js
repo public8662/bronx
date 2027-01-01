@@ -22,6 +22,21 @@ const NEIGHBORHOODS_CLICK_FILL_LAYER_ID = "neighborhoods-click-fill";
 // Neighborhood name label size. Edit these zoom stops to make labels larger/smaller.
 const NEIGHBORHOOD_LABEL_TEXT_SIZE = ["interpolate", ["linear"], ["zoom"], 9, 9, 11, 11, 13, 14];
 const NEIGHBORHOOD_LABEL_FONT_STACK = ["Noto Sans Regular"];
+// Colors from the previous GeoJSON, keyed by the neighborhood abbreviation.
+const NEIGHBORHOOD_COLOR_GROUPS = [
+  ["#43db31", "MttHvn CrtnaPkEst Nrwd WstchstrSq"],
+  ["#2cc8dd", "Mlrs UnvrsHts_S KngbrdgHts CoopCty"],
+  ["#e0db00", "HntsPt Hghbrdg Trmnt BdfrdPk ThrgsNck"],
+  ["#a451e0", "Lngwd ClrmntVlg FrdhmHts Rvrdl MrrsPk CntrClb"],
+  ["#d57544", "Mrrsnia Sdvw_BxRvr PlhmGrdns"],
+  ["#2143cd", "Cncrs UnvrsHts_N Pkchstr Estchstr"],
+  ["#cd2f66", "MtEdn Blmnt CstlHl Wllmsbrdg"],
+  ["#0ecd5d", "MtHp Kngbrdg Sdvw_ClsPt PlhmPkwy CtyIsl"],
+  ["#2171cd", "WstFrms Allrtn Wkfld_Wdln PlhmBy"],
+];
+const NEIGHBORHOOD_COLORS_BY_CODE = new Map(NEIGHBORHOOD_COLOR_GROUPS.flatMap(
+  ([color, codes]) => codes.split(" ").map((code) => [code, color]),
+));
 const BRIDGES_SOURCE_ID = "bridges-source";
 const BRIDGES_LABEL_LAYER_ID = "bridges-label";
 const BRIDGE_LABEL_TEXT_SIZE = ["interpolate", ["linear"], ["zoom"], 9, 10, 12, 12, 15, 15];
@@ -217,6 +232,7 @@ async function loadNeighborhoodsData() {
         properties: {
           ...properties,
           Name: name,
+          FillColor: properties.FillColor || getNeighborhoodColor(name, properties.ntaabbrev),
           // Precompute wrapped labels instead of relying on a MapLibre string replace expression.
           LabelName: getNeighborhoodLabelName(name),
         },
@@ -229,6 +245,15 @@ function getNeighborhoodLabelName(name) {
   const label = String(name || "").trim();
   if (label === "Co-op City") return "Co-op\nCity";
   return label.replace(/\s*-\s*/g, "\n");
+}
+
+function getNeighborhoodColor(name, code) {
+  const previousColor = NEIGHBORHOOD_COLORS_BY_CODE.get(code);
+  if (previousColor) return previousColor;
+  // Keep colors stable for new neighborhoods even if the features are reordered.
+  let hash = 0;
+  for (const character of name) hash = (Math.imul(hash, 31) + character.codePointAt(0)) >>> 0;
+  return NEIGHBORHOOD_COLOR_GROUPS[hash % NEIGHBORHOOD_COLOR_GROUPS.length][0];
 }
 
 async function loadBridgesData() {
@@ -457,7 +482,6 @@ function installNeighborhoodLayers() {
     map.addSource(NEIGHBORHOODS_SOURCE_ID, {
       type: "geojson",
       data: neighborhoodsData,
-      promoteId: "Name",
     });
   }
 
@@ -513,7 +537,7 @@ function installNeighborhoodLayers() {
         "text-size": NEIGHBORHOOD_LABEL_TEXT_SIZE,
         "text-font": NEIGHBORHOOD_LABEL_FONT_STACK,
         "text-anchor": "center",
-        "text-allow-overlap": false,
+        "text-allow-overlap": true,
         "text-ignore-placement": false,
         "text-padding": 2,
       },
