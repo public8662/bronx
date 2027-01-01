@@ -22,6 +22,7 @@ const NEIGHBORHOODS_CLICK_FILL_LAYER_ID = "neighborhoods-click-fill";
 // Neighborhood name label size. Edit these zoom stops to make labels larger/smaller.
 const NEIGHBORHOOD_LABEL_TEXT_SIZE = ["interpolate", ["linear"], ["zoom"], 9, 9, 11, 11, 13, 14];
 const NEIGHBORHOOD_LABEL_FONT_STACK = ["Noto Sans Regular"];
+const NEIGHBORHOOD_NAME_FLASH_MS = 1000;
 // Colors from the previous GeoJSON, keyed by the neighborhood abbreviation.
 const NEIGHBORHOOD_COLOR_GROUPS = [
   ["#43db31", "MttHvn CrtnaPkEst Nrwd WstchstrSq"],
@@ -537,7 +538,7 @@ function installNeighborhoodLayers() {
         "text-size": NEIGHBORHOOD_LABEL_TEXT_SIZE,
         "text-font": NEIGHBORHOOD_LABEL_FONT_STACK,
         "text-anchor": "center",
-        "text-allow-overlap": true,
+        "text-allow-overlap": false,
         "text-ignore-placement": false,
         "text-padding": 2,
       },
@@ -593,14 +594,18 @@ function installNeighborhoodHandlers() {
     const name = event.features?.[0]?.properties?.Name;
     if (!name) return;
 
-    neighborhoodNamePopup = new maplibregl.Popup({
+    const popup = new maplibregl.Popup({
       className: "neighborhood-name-popup",
       closeButton: false,
       closeOnClick: false,
       focusAfterOpen: false,
       offset: 8,
-    }).setLngLat(event.lngLat).setText(name).addTo(map);
-    neighborhoodNameTimeout = window.setTimeout(closeNeighborhoodNamePopup, 1800);
+    }).setLngLat(event.lngLat).setText(name);
+    neighborhoodNamePopup = popup;
+    neighborhoodNameTimeout = window.setTimeout(() => {
+      if (neighborhoodNamePopup === popup) closeNeighborhoodNamePopup();
+    }, NEIGHBORHOOD_NAME_FLASH_MS);
+    popup.addTo(map);
   });
 }
 
