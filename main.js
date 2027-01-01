@@ -23,21 +23,60 @@ const NEIGHBORHOODS_CLICK_FILL_LAYER_ID = "neighborhoods-click-fill";
 const NEIGHBORHOOD_LABEL_TEXT_SIZE = ["interpolate", ["linear"], ["zoom"], 9, 9, 11, 11, 13, 14];
 const NEIGHBORHOOD_LABEL_FONT_STACK = ["Noto Sans Regular"];
 const NEIGHBORHOOD_NAME_FLASH_MS = 1000;
-// Colors from the previous GeoJSON, keyed by the neighborhood abbreviation.
-const NEIGHBORHOOD_COLOR_GROUPS = [
-  ["#43db31", "MttHvn CrtnaPkEst Nrwd WstchstrSq"],
-  ["#2cc8dd", "Mlrs UnvrsHts_S KngbrdgHts CoopCty"],
-  ["#e0db00", "HntsPt Hghbrdg Trmnt BdfrdPk ThrgsNck"],
-  ["#a451e0", "Lngwd ClrmntVlg FrdhmHts Rvrdl MrrsPk CntrClb"],
-  ["#d57544", "Mrrsnia Sdvw_BxRvr PlhmGrdns"],
-  ["#2143cd", "Cncrs UnvrsHts_N Pkchstr Estchstr"],
-  ["#cd2f66", "MtEdn Blmnt CstlHl Wllmsbrdg"],
-  ["#0ecd5d", "MtHp Kngbrdg Sdvw_ClsPt PlhmPkwy CtyIsl"],
-  ["#2171cd", "WstFrms Allrtn Wkfld_Wdln PlhmBy"],
-];
-const NEIGHBORHOOD_COLORS_BY_CODE = new Map(NEIGHBORHOOD_COLOR_GROUPS.flatMap(
-  ([color, codes]) => codes.split(" ").map((code) => [code, color]),
-));
+// To recolor a neighborhood, change the hex value next to its full name.
+const NEIGHBORHOOD_COLORS = {
+  "Allerton": "#2171cd",
+  "Baychester": "#2143cd",
+  "Bedford Park": "#e0db00",
+  "Belmont": "#cd2f66",
+  "Castle Hill": "#d57544",
+  "City Island": "#0ecd5d",
+  "Claremont": "#2171cd",
+  "Claremont Village": "#a451e0",
+  "Clason Point": "#2cc8dd",
+  "Co-op City": "#2cc8dd",
+  "Concourse": "#2143cd",
+  "Concourse Village": "#e0db00",
+  "Country Club": "#a451e0",
+  "Crotona": "#2cc8dd",
+  "East Tremont": "#e0db00",
+  "Eastchester": "#e0db00",
+  "Edenwald": "#43db31",
+  "Fieldston": "#2cc8dd",
+  "Fordham": "#a451e0",
+  "Fordham Heights": "#0ecd5d",
+  "Highbridge": "#e0db00",
+  "Hunts Point": "#e0db00",
+  "Kingsbridge": "#0ecd5d",
+  "Kingsbridge Heights": "#2cc8dd",
+  "Longwood": "#a451e0",
+  "Marble Hill": "#e0db00",
+  "Melrose": "#2cc8dd",
+  "Morris Heights": "#43db31",
+  "Morris Park": "#a451e0",
+  "Morrisania": "#d57544",
+  "Mott Haven": "#43db31",
+  "Mount Eden": "#cd2f66",
+  "Norwood": "#43db31",
+  "Parkchester": "#2143cd",
+  "Pelham Bay": "#e0db00",
+  "Pelham Gardens": "#d57544",
+  "Pelham Parkway": "#2143cd",
+  "Port Morris": "#2171cd",
+  "Riverdale": "#a451e0",
+  "Soundview": "#a451e0",
+  "Spuyten Duyvil": "#2143cd",
+  "Throggs Neck": "#e0db00",
+  "Tremont": "#a451e0",
+  "University Heights": "#e0db00",
+  "Van Cortlandt Village": "#2cc8dd",
+  "Van Nest": "#e0db00",
+  "Wakefield": "#d57544",
+  "West Farms": "#d57544",
+  "Westchester Square": "#43db31",
+  "Williamsbridge": "#cd2f66",
+  "Woodlawn": "#2cc8dd",
+};
 const BRIDGES_SOURCE_ID = "bridges-source";
 const BRIDGES_LABEL_LAYER_ID = "bridges-label";
 const BRIDGE_LABEL_TEXT_SIZE = ["interpolate", ["linear"], ["zoom"], 9, 10, 12, 12, 15, 15];
@@ -233,7 +272,7 @@ async function loadNeighborhoodsData() {
         properties: {
           ...properties,
           Name: name,
-          FillColor: properties.FillColor || getNeighborhoodColor(name, properties.ntaabbrev),
+          FillColor: Object.hasOwn(NEIGHBORHOOD_COLORS, name) ? NEIGHBORHOOD_COLORS[name] : "#43db31",
           // Precompute wrapped labels instead of relying on a MapLibre string replace expression.
           LabelName: getNeighborhoodLabelName(name),
         },
@@ -246,15 +285,6 @@ function getNeighborhoodLabelName(name) {
   const label = String(name || "").trim();
   if (label === "Co-op City") return "Co-op\nCity";
   return label.replace(/\s*-\s*/g, "\n");
-}
-
-function getNeighborhoodColor(name, code) {
-  const previousColor = NEIGHBORHOOD_COLORS_BY_CODE.get(code);
-  if (previousColor) return previousColor;
-  // Keep colors stable for new neighborhoods even if the features are reordered.
-  let hash = 0;
-  for (const character of name) hash = (Math.imul(hash, 31) + character.codePointAt(0)) >>> 0;
-  return NEIGHBORHOOD_COLOR_GROUPS[hash % NEIGHBORHOOD_COLOR_GROUPS.length][0];
 }
 
 async function loadBridgesData() {
@@ -590,7 +620,7 @@ function installNeighborhoodHandlers() {
   map.on("click", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, (event) => {
     closeNeighborhoodNamePopup();
     if (queryPopupPoint(event.point) || (map.getLayer(SUBWAY_HIT_LAYER_ID) &&
-        map.queryRenderedFeatures(event.point, { layers: [SUBWAY_HIT_LAYER_ID] }).length)) return;
+      map.queryRenderedFeatures(event.point, { layers: [SUBWAY_HIT_LAYER_ID] }).length)) return;
     const name = event.features?.[0]?.properties?.Name;
     if (!name) return;
 
