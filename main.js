@@ -31,8 +31,8 @@ const NEIGHBORHOOD_COLORS = {
   "Belmont": "#cd2f66",
   "Castle Hill": "#d57544",
   "City Island": "#0ecd5d",
-  "Claremont": "#2171cd",
-  "Claremont Village": "#a451e0",
+  "Claremont": "#2cc8dd",
+  "Claremont Village": "#43db31",
   "Clason Point": "#2cc8dd",
   "Co-op City": "#2cc8dd",
   "Concourse": "#2143cd",
@@ -615,28 +615,57 @@ function installBridgeLabelsLayer() {
 function installNeighborhoodHandlers() {
   if (neighborhoodHandlersInstalledForStyle || !map.getLayer(NEIGHBORHOODS_CLICK_FILL_LAYER_ID)) return;
   neighborhoodHandlersInstalledForStyle = true;
+  const hoverInput = window.matchMedia("(hover: hover) and (pointer: fine)");
+  const clearHover = () => {
+    if (neighborhoodNameTimeout === null) closeNeighborhoodNamePopup();
+  };
+  hoverInput.addEventListener("change", clearHover);
+  window.matchMedia("(max-width: 1023px)").addEventListener("change", clearHover);
   map.on("mouseenter", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
+  map.on("mouseleave", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => {
+    map.getCanvas().style.cursor = "";
+    clearHover();
+  });
+  map.on("mousemove", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, (event) => {
+    if (neighborhoodNameTimeout !== null) return;
+    if (isMobileViewport() || !hoverInput.matches || isNeighborhoodPopupBlocked(event.point)) return clearHover();
+    const name = event.features?.[0]?.properties?.Name;
+    if (!name) return clearHover();
+
+    if (neighborhoodNamePopup) {
+      neighborhoodNamePopup.setLngLat(event.lngLat).setText(name);
+    } else {
+      neighborhoodNamePopup = createNeighborhoodNamePopup(event.lngLat, name).addTo(map);
+    }
+  });
   map.on("click", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, (event) => {
     closeNeighborhoodNamePopup();
-    if (queryPopupPoint(event.point) || (map.getLayer(SUBWAY_HIT_LAYER_ID) &&
-      map.queryRenderedFeatures(event.point, { layers: [SUBWAY_HIT_LAYER_ID] }).length)) return;
+    if (isNeighborhoodPopupBlocked(event.point)) return;
     const name = event.features?.[0]?.properties?.Name;
     if (!name) return;
 
-    const popup = new maplibregl.Popup({
-      className: "neighborhood-name-popup",
-      closeButton: false,
-      closeOnClick: false,
-      focusAfterOpen: false,
-      offset: 8,
-    }).setLngLat(event.lngLat).setText(name);
+    const popup = createNeighborhoodNamePopup(event.lngLat, name);
     neighborhoodNamePopup = popup;
     neighborhoodNameTimeout = window.setTimeout(() => {
       if (neighborhoodNamePopup === popup) closeNeighborhoodNamePopup();
     }, NEIGHBORHOOD_NAME_FLASH_MS);
     popup.addTo(map);
   });
+}
+
+function isNeighborhoodPopupBlocked(point) {
+  return queryPopupPoint(point) || (map.getLayer(SUBWAY_HIT_LAYER_ID) &&
+    map.queryRenderedFeatures(point, { layers: [SUBWAY_HIT_LAYER_ID] }).length > 0);
+}
+
+function createNeighborhoodNamePopup(lngLat, name) {
+  return new maplibregl.Popup({
+    className: "neighborhood-name-popup",
+    closeButton: false,
+    closeOnClick: false,
+    focusAfterOpen: false,
+    offset: 8,
+  }).setLngLat(lngLat).setText(name);
 }
 
 function closeNeighborhoodNamePopup() {
