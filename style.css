@@ -208,9 +208,18 @@ body.panel-open .panel-grab-tab {
   border-color: #76ff03;
 }
 
+.neighborhood-name-popup,
+.neighborhood-name-popup .maplibregl-popup-content,
 .point-hover-popup,
 .point-hover-popup .maplibregl-popup-content {
   pointer-events: none;
+}
+
+.neighborhood-name-popup .maplibregl-popup-content {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-align: center;
 }
 
 .legend-dot-subway {

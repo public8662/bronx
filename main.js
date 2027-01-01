@@ -64,8 +64,8 @@ const SUBWAY_ROUTE_ICON_PATH = "svg/";
 
 let map;
 let currentBasemap = "streets";
-let flashingNeighborhoodName = "";
-let neighborhoodFlashTimeout = null;
+let neighborhoodNamePopup = null;
+let neighborhoodNameTimeout = null;
 let neighborhoodsData = null;
 let neighborhoodLabelPointsData = null;
 let bridgesData = null;
@@ -211,11 +211,12 @@ async function loadNeighborhoodsData() {
     ...data,
     features: (data.features || []).map((feature) => {
       const properties = feature.properties || {};
-      const name = String(properties.Name || "");
+      const name = String(properties.ntaname ?? properties.Name ?? "").trim();
       return {
         ...feature,
         properties: {
           ...properties,
+          Name: name,
           // Precompute wrapped labels instead of relying on a MapLibre string replace expression.
           LabelName: getNeighborhoodLabelName(name),
         },
@@ -227,7 +228,7 @@ async function loadNeighborhoodsData() {
 function getNeighborhoodLabelName(name) {
   const label = String(name || "").trim();
   if (label === "Co-op City") return "Co-op\nCity";
-  return label.replaceAll("-", "\n");
+  return label.replace(/\s*-\s*/g, "\n");
 }
 
 async function loadBridgesData() {
@@ -404,6 +405,7 @@ function moveBridgeLabelsBelowNeighborhoodLabels() {
 function switchBasemap(nextBasemap) {
   if (!map || nextBasemap === currentBasemap) return;
   currentBasemap = nextBasemap;
+  closeNeighborhoodNamePopup();
   closePointPopup();
   subwayHandlersInstalledForStyle = false;
   subwayHoverPopup?.remove();
@@ -473,7 +475,7 @@ function installNeighborhoodLayers() {
       source: NEIGHBORHOODS_SOURCE_ID,
       paint: {
         "fill-color": ["coalesce", ["get", "FillColor"], "#43db31"],
-        "fill-opacity": ["case", ["==", ["get", "Name"], ["literal", flashingNeighborhoodName]], 0.62, 0.22],
+        "fill-opacity": 0.22,
         "fill-outline-color": "rgba(0, 0, 0, 0)",
       },
     });
@@ -561,33 +563,34 @@ function installNeighborhoodHandlers() {
   map.on("mouseenter", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
   map.on("mouseleave", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
   map.on("click", NEIGHBORHOODS_CLICK_FILL_LAYER_ID, (event) => {
-    if (!isMobileViewport() || queryPopupPoint(event.point)) return;
-    const feature = event.features?.[0];
-    flashNeighborhoodFill(feature?.properties?.Name || "");
+    closeNeighborhoodNamePopup();
+    if (queryPopupPoint(event.point) || (map.getLayer(SUBWAY_HIT_LAYER_ID) &&
+        map.queryRenderedFeatures(event.point, { layers: [SUBWAY_HIT_LAYER_ID] }).length)) return;
+    const name = event.features?.[0]?.properties?.Name;
+    if (!name) return;
+
+    neighborhoodNamePopup = new maplibregl.Popup({
+      className: "neighborhood-name-popup",
+      closeButton: false,
+      closeOnClick: false,
+      focusAfterOpen: false,
+      offset: 8,
+    }).setLngLat(event.lngLat).setText(name).addTo(map);
+    neighborhoodNameTimeout = window.setTimeout(closeNeighborhoodNamePopup, 1800);
   });
 }
 
-function flashNeighborhoodFill(name) {
-  if (!map?.getLayer(NEIGHBORHOODS_FILL_LAYER_ID) || !name) return;
-  flashingNeighborhoodName = name;
-  updateNeighborhoodFlashStyle();
-
-  if (neighborhoodFlashTimeout) window.clearTimeout(neighborhoodFlashTimeout);
-  neighborhoodFlashTimeout = window.setTimeout(() => {
-    flashingNeighborhoodName = "";
-    neighborhoodFlashTimeout = null;
-    updateNeighborhoodFlashStyle();
-  }, 650);
-}
-
-function updateNeighborhoodFlashStyle() {
-  if (!map?.getLayer(NEIGHBORHOODS_FILL_LAYER_ID)) return;
-  map.setPaintProperty(NEIGHBORHOODS_FILL_LAYER_ID, "fill-opacity", ["case", ["==", ["get", "Name"], ["literal", flashingNeighborhoodName]], 0.62, 0.22]);
+function closeNeighborhoodNamePopup() {
+  window.clearTimeout(neighborhoodNameTimeout);
+  neighborhoodNameTimeout = null;
+  neighborhoodNamePopup?.remove();
+  neighborhoodNamePopup = null;
 }
 
 function applyNeighborhoodVisibility() {
   if (!map) return;
   const visibility = document.getElementById("toggleNeighborhoods")?.checked ? "visible" : "none";
+  if (visibility === "none") closeNeighborhoodNamePopup();
   [NEIGHBORHOODS_FILL_LAYER_ID, NEIGHBORHOODS_OUTLINE_LAYER_ID, NEIGHBORHOODS_CLICK_FILL_LAYER_ID].forEach((layerId) => {
     if (map.getLayer(layerId)) map.setLayoutProperty(layerId, "visibility", visibility);
   });
